@@ -14,6 +14,11 @@
 # to "preprints" and add arxiv, date and image.
 
 preprints:
+  - title: "Signatures of intermittency in active nematic turbulence"
+    authors: "Bikram Pal and Anikat Kankaria"
+    arxiv: "2612.19177"
+    date: "December 2026"
+
   - title: "Dynamical Slowdown, Bottlenecks, and Multiscaling in Voigt-Regularised Turbulence"
     authors: "Anikat Kankaria, Bikram Pal, Edriss S. Titi and Samriddhi Sankar Ray"
     arxiv: "2608.27355"
