@@ -19,8 +19,8 @@ preprints:
     arxiv: "2612.19177"
     date: "December 2026"
     image: /assets/research/web/active_nematic_intermittency.jpg
-    image_width: 1000
-    image_height: 1000
+    image_width: 1175
+    image_height: 1175
 
   - title: "Dynamical Slowdown, Bottlenecks, and Multiscaling in Voigt-Regularised Turbulence"
     authors: "Anikat Kankaria, Bikram Pal, Edriss S. Titi and Samriddhi Sankar Ray"
