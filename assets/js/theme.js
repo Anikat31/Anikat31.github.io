@@ -15,6 +15,7 @@
     }
     const counter = document.querySelector('.flagcounter source');
     if (counter) counter.media = theme === 'dark' ? 'all' : 'not all';
+    document.dispatchEvent(new Event('themechange'));  // redraws the lines in cuts.js
   }
 
   apply();
