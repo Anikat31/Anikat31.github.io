@@ -62,14 +62,14 @@ description: "Anikat Kankaria — PhD candidate in Physics at ICTS-TIFR, Bengalu
         {% for p in site.data.publications.preprints %}
         {% if p.image %}<li class="pub">{% else %}<li class="pub pub--plain">{% endif %}
           {% if p.image %}
-          <a class="pub-fig" href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">
+          <a class="pub-fig" href="{{ p.url | default: 'https://arxiv.org/abs/' }}{% unless p.url %}{{ p.arxiv }}{% endunless %}" target="_blank" rel="noopener">
             <img src="{{ p.image | relative_url }}" alt="Figure from {{ p.title | escape }}" width="{{ p.image_width }}" height="{{ p.image_height }}" loading="lazy">
           </a>
           {% endif %}
           <div>
-            <h4 class="pub-title"><a href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">{{ p.title | escape }}</a></h4>
+            <h4 class="pub-title"><a href="{{ p.url | default: 'https://arxiv.org/abs/' }}{% unless p.url %}{{ p.arxiv }}{% endunless %}" target="_blank" rel="noopener">{{ p.title | escape }}</a></h4>
             <p class="pub-authors">{{ p.authors | escape | replace: 'Anikat Kankaria', '<span class="me">Anikat Kankaria</span>' }}</p>
-            <p class="pub-meta"><a href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">arXiv:{{ p.arxiv }}</a> · {{ p.date }} · <a href="{{ '/papers.bib' | relative_url }}" data-cite="{{ p.arxiv }}">BibTeX</a></p>
+            <p class="pub-meta">{% if p.journal %}{{ p.journal | escape }} · {% endif %}<a href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">arXiv:{{ p.arxiv }}</a> · {{ p.date }} · <a href="{{ '/papers.bib' | relative_url }}" data-cite="{{ p.arxiv }}">BibTeX</a></p>
           </div>
         </li>
         {% endfor %}
