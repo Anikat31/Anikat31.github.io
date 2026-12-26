@@ -1,8 +1,7 @@
-/* The lines on the home page are data.
+/* The lines on the home page.
 
-   1. Under the header: vorticity along one horizontal line of the 2D turbulence
-      simulation, read back from the video's colours. 450 frames (9 s at 50 per
-      second) of 360 points, one signed byte each, played at quarter speed. The domain is periodic, so the two ends meet.
+   1. Under the header: a randomly forced Burgers equation, solved here as you
+      watch. It starts from a different random state at every visit.
    2. Beside each publication figure: brightness of that figure along its bottom
       edge, read from the image itself. The edge runs on as the line. A new paper
       gets its line automatically. Moving the pointer over a figure moves the cut. */
@@ -23,31 +22,79 @@ function prepare(canvas) {
   return { ctx, width, height };
 }
 
-/* ---------- 1. the simulation ---------- */
+/* ---------- 1. the Burgers equation ---------- */
 
-async function vorticityLine(figure) {
+/* du/dt + u du/dx = nu d2u/dx2 + f on a periodic line of length 2 pi.
+   Finite volumes: Godunov flux on limited slopes (minmod), two-stage Runge-Kutta.
+   f is random, of strength "push" on each wavenumber in "band". It drifts instead
+   of jumping: noise passed twice through a filter of time "memory", so that the
+   line moves smoothly from frame to frame. */
+class Burgers {
+  constructor({ n = 512, nu = .02, push = 1.1, memory = .4, band = [8, 14] } = {}) {
+    Object.assign(this, { n, nu, push, memory, dx: 2 * Math.PI / n });
+    this.u = new Float64Array(n);
+    this.v = new Float64Array(n);
+    this.rate = new Float64Array(n);
+    this.waves = [];
+    for (let k = band[0]; k <= band[1]; k++) {
+      this.waves.push(Float64Array.from({ length: n }, (_, i) => Math.cos(k * i * this.dx)),
+                      Float64Array.from({ length: n }, (_, i) => Math.sin(k * i * this.dx)));
+    }
+    this.noise = new Float64Array(this.waves.length);
+    this.force = new Float64Array(this.waves.length);
+  }
+
+  changes(u) {
+    const { n, dx, nu, rate } = this;
+    const limited = (a, b) => a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b;
+    let a = u[n - 2], b = u[n - 1], c = u[0];
+    let left = b + limited(b - a, c - b) / 2, before;     // state on the left of the face between b and c
+    for (let i = 0; i <= n; i++) {
+      const d = u[(i + 1) % n], slope = limited(c - b, d - c) / 2, right = c - slope;
+      const l = Math.max(left, 0), r = Math.min(right, 0);
+      const flux = Math.max(l * l, r * r) / 2 - nu * (c - b) / dx;
+      if (i) rate[i - 1] = (before - flux) / dx;
+      before = flux; left = c + slope; b = c; c = d;
+    }
+  }
+
+  step(time) {
+    const { n, nu, dx, u, v, rate, waves, noise, force } = this;
+    let fastest = 0;
+    for (let i = 0; i < n; i++) fastest = Math.max(fastest, Math.abs(u[i]));
+    const parts = Math.ceil(time * (fastest / dx + 2 * nu / dx ** 2) / .75);  // shorter steps when the flow is fast
+    const dt = time / parts;
+    for (let part = 0; part < parts; part++) {
+      this.changes(u);
+      for (let i = 0; i < n; i++) v[i] = u[i] + dt * rate[i];
+      this.changes(v);
+      for (let i = 0; i < n; i++) u[i] = (u[i] + v[i] + dt * rate[i]) / 2;
+    }
+    const keep = Math.exp(-time / this.memory), fresh = 2 * this.push * Math.sqrt(1 - keep * keep);
+    waves.forEach((wave, m) => {
+      const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+      noise[m] = keep * noise[m] + fresh * normal;
+      force[m] = keep * force[m] + (1 - keep) * noise[m];
+      for (let i = 0; i < n; i++) u[i] += time * force[m] * wave[i];
+    });
+  }
+}
+
+function burgersLine(figure) {
   const canvas = figure.querySelector('canvas');
   const button = figure.querySelector('button');
-  const points = 360, fps = 50;
-  const response = await fetch(canvas.dataset.src);
-  if (!response.ok) return;
-  const data = new Int8Array(await response.arrayBuffer());
-  const frames = Math.floor(data.length / points);
-  const last = (frames - 1) / fps;
-  let time = 0, playing = false, visible = true, previous;
+  const flow = new Burgers();
+  const pace = .5, tallest = 3.2;                         // time units per second; velocity at the full height
+  for (let i = 0; i < 2000; i++) flow.step(.005);         // forget the flat start
+  let playing = false, visible = true, previous;
 
   function draw() {
     const { ctx, width, height } = prepare(canvas);
-    const at = Math.min(time * fps, frames - 1);
-    const f = Math.min(Math.floor(at), frames - 2), mix = at - f;
-    const shown = Math.min(points, Math.max(150, Math.round(width / 3)));  // part of the line on phones
-    const zero = height / 2, scale = height / 2 - 2;
-    const path = new Path2D();
+    const shown = Math.round(flow.n * Math.min(1, Math.max(.6, width / 1080)));  // part of the line on phones
+    const zero = height / 2, path = new Path2D();
     let x0, y0;
     for (let i = 0; i <= shown; i++) {
-      const j = i % points;
-      const value = data[f * points + j] * (1 - mix) + data[(f + 1) * points + j] * mix;
-      const x = i / shown * width, y = zero - value / 127 * scale;
+      const x = i / shown * width, y = zero - flow.u[i % flow.n] / tallest * (zero - 2);
       if (i) path.quadraticCurveTo(x0, y0, (x0 + x) / 2, (y0 + y) / 2);
       else path.moveTo(x, y);
       x0 = x; y0 = y;
@@ -65,27 +112,25 @@ async function vorticityLine(figure) {
     }
   }
 
-  function step(now) {
+  function advance(now) {
     if (!playing || !visible) { previous = undefined; return; }
-    time += previous === undefined ? 0 : Math.min((now - previous) / 1000, .1) * .25;  // quarter speed
+    if (previous !== undefined && now > previous) flow.step(Math.min((now - previous) / 1000, .05) * pace);
     previous = now;
-    if (time >= last) { time = last; setPlaying(false); }
     draw();
-    requestAnimationFrame(step);
+    requestAnimationFrame(advance);
   }
 
   function setPlaying(value) {
-    if (value && time >= last) time = 0;
     const start = value && !playing;
     playing = value;
     button.textContent = playing ? 'Pause' : 'Play';
-    if (start && visible) requestAnimationFrame(step);
+    if (start && visible) requestAnimationFrame(advance);
   }
 
   new IntersectionObserver(([entry]) => {
     const back = entry.isIntersecting && !visible;
     visible = entry.isIntersecting;
-    if (back && playing) requestAnimationFrame(step);
+    if (back && playing) requestAnimationFrame(advance);
   }).observe(canvas);
   new ResizeObserver(draw).observe(canvas);
   document.addEventListener('themechange', draw);
@@ -168,7 +213,7 @@ function figureLine(link) {
 /* ---------- start ---------- */
 
 const signal = document.querySelector('.signal');
-if (signal) vorticityLine(signal).catch(() => { signal.hidden = true; });
+if (signal) burgersLine(signal);
 
 for (const link of document.querySelectorAll('.pub-fig')) {
   const image = link.querySelector('img');
