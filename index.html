@@ -69,7 +69,7 @@ description: "Anikat Kankaria — PhD candidate in Physics at ICTS-TIFR, Bengalu
           <div>
             <h4 class="pub-title"><a href="{{ p.url | default: 'https://arxiv.org/abs/' }}{% unless p.url %}{{ p.arxiv }}{% endunless %}" target="_blank" rel="noopener">{{ p.title | escape }}</a></h4>
             <p class="pub-authors">{{ p.authors | escape | replace: 'Anikat Kankaria', '<span class="me">Anikat Kankaria</span>' }}</p>
-            <p class="pub-meta">{% if p.journal %}{{ p.journal | escape }} · {% endif %}<a href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">arXiv:{{ p.arxiv }}</a> · {{ p.date }} · <a href="{{ '/papers.bib' | relative_url }}" data-cite="{{ p.arxiv }}">BibTeX</a></p>
+            <p class="pub-meta">{% if p.journal %}{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.journal | escape }}</a>{% else %}{{ p.journal | escape }}{% endif %} · {% endif %}<a href="https://arxiv.org/abs/{{ p.arxiv }}" target="_blank" rel="noopener">arXiv:{{ p.arxiv }}</a> · {{ p.date }} · <a href="{{ '/papers.bib' | relative_url }}" data-cite="{{ p.arxiv }}">BibTeX</a></p>
           </div>
         </li>
         {% endfor %}
