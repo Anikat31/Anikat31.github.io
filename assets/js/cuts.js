@@ -1,7 +1,7 @@
 /* The lines on the home page.
 
-   1. Under the header: a randomly forced Burgers equation, solved here as you
-      watch. It starts from a different random state at every visit.
+   1. Under the header: randomly forced Burgers equations, one for each line, solved
+      here as you watch. They start from a different random state at every visit.
    2. Beside each publication figure: brightness of that figure along its bottom
       edge, read from the image itself. The edge runs on as the line. A new paper
       gets its line automatically. Moving the pointer over a figure moves the cut. */
@@ -22,26 +22,31 @@ function prepare(canvas) {
   return { ctx, width, height };
 }
 
-/* ---------- 1. the Burgers equation ---------- */
+/* ---------- 1. the Burgers equations ---------- */
 
-/* du/dt + u du/dx = nu d2u/dx2 + f on a periodic line of length 2 pi.
-   Finite volumes: Godunov flux on limited slopes (minmod), two-stage Runge-Kutta.
-   f is random, of strength "push" on each wavenumber in "band". It drifts instead
-   of jumping: noise passed twice through a filter of time "memory", so that the
-   line moves smoothly from frame to frame. */
+/* Every line solves its own du/dt + u du/dx = nu d2u/dx2 + f on a periodic line of
+   length 2 pi. Finite volumes: Godunov flux on limited slopes (minmod), two-stage
+   Runge-Kutta. f is random, of strength "push" on each wavenumber in "band". It
+   drifts instead of jumping: noise passed twice through a filter of time "memory".
+   It also changes slowly from one line to the next ("across" wavenumbers along the
+   stack) and travels towards the front ("roll" lengths per time unit), so that the
+   shocks of neighbouring lines join into wave fronts. */
 class Burgers {
-  constructor({ n = 512, nu = .02, push = 1.1, memory = .4, band = [8, 14] } = {}) {
-    Object.assign(this, { n, nu, push, memory, dx: 2 * Math.PI / n });
-    this.u = new Float64Array(n);
+  constructor({ lines = 28, n = 512, nu = .012, push = 1.2, memory = .4, band = [9, 16], across = 2, roll = .18 } = {}) {
+    Object.assign(this, { n, nu, push, memory, across, roll, dx: 2 * Math.PI / n, time: 0 });
+    this.u = Array.from({ length: lines }, () => new Float64Array(n));
     this.v = new Float64Array(n);
+    this.f = new Float64Array(n);
     this.rate = new Float64Array(n);
     this.waves = [];
     for (let k = band[0]; k <= band[1]; k++) {
       this.waves.push(Float64Array.from({ length: n }, (_, i) => Math.cos(k * i * this.dx)),
                       Float64Array.from({ length: n }, (_, i) => Math.sin(k * i * this.dx)));
     }
-    this.noise = new Float64Array(this.waves.length);
-    this.force = new Float64Array(this.waves.length);
+    this.noise = new Float64Array(this.waves.length * (2 * across + 1));
+    this.force = new Float64Array(this.noise.length);
+    for (let i = 0; i < 100; i++) this.stir(.03);         // forget the flat start
+    for (let i = 0; i < 50; i++) this.step(.03);
   }
 
   changes(u) {
@@ -58,8 +63,8 @@ class Burgers {
     }
   }
 
-  step(time) {
-    const { n, nu, dx, u, v, rate, waves, noise, force } = this;
+  flow(u, time) {
+    const { n, nu, dx, v, rate } = this;
     let fastest = 0;
     for (let i = 0; i < n; i++) fastest = Math.max(fastest, Math.abs(u[i]));
     const parts = Math.ceil(time * (fastest / dx + 2 * nu / dx ** 2) / .75);  // shorter steps when the flow is fast
@@ -70,46 +75,78 @@ class Burgers {
       this.changes(v);
       for (let i = 0; i < n; i++) u[i] = (u[i] + v[i] + dt * rate[i]) / 2;
     }
-    const keep = Math.exp(-time / this.memory), fresh = 2 * this.push * Math.sqrt(1 - keep * keep);
-    waves.forEach((wave, m) => {
+  }
+
+  stir(time) {
+    const { noise, force } = this;
+    const keep = Math.exp(-time / this.memory), fresh = 2 * this.push * Math.sqrt((1 - keep * keep) / (this.across + 1));
+    for (let m = 0; m < noise.length; m++) {
       const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
       noise[m] = keep * noise[m] + fresh * normal;
       force[m] = keep * force[m] + (1 - keep) * noise[m];
-      for (let i = 0; i < n; i++) u[i] += time * force[m] * wave[i];
+    }
+    this.time += time;
+  }
+
+  step(time) {
+    const { n, f, waves, force, across } = this;
+    this.stir(time);
+    this.u.forEach((u, line) => {
+      const place = 2 * Math.PI * (line / (this.u.length - 1) / 1.5 - this.roll * this.time);
+      let m = 0;
+      f.fill(0);
+      for (const wave of waves) {
+        let size = force[m++];
+        for (let q = 1; q <= across; q++) size += force[m++] * Math.cos(q * place) + force[m++] * Math.sin(q * place);
+        for (let i = 0; i < n; i++) f[i] += size * wave[i];
+      }
+      this.flow(u, time);
+      for (let i = 0; i < n; i++) u[i] += time * f[i];
     });
   }
 }
 
-function burgersLine(figure) {
+function burgersWaves(figure) {
   const canvas = figure.querySelector('canvas');
   const button = figure.querySelector('button');
-  const flow = new Burgers();
-  const pace = .5, tallest = 3.2;                         // time units per second; velocity at the full height
-  for (let i = 0; i < 2000; i++) flow.step(.005);         // forget the flat start
+  const flow = new Burgers({ lines: canvas.clientWidth < 700 ? 18 : 28 });
+  const pace = .5;                                        // time units per second
+  const far = .42;                                        // size of the last line; the first has size 1
   let playing = false, visible = true, previous;
 
+  // Seen in perspective, from the back to the front. Each line hides what lies behind it.
   function draw() {
     const { ctx, width, height } = prepare(canvas);
-    const shown = Math.round(flow.n * Math.min(1, Math.max(.6, width / 1080)));  // part of the line on phones
-    const zero = height / 2, path = new Path2D();
-    let x0, y0;
-    for (let i = 0; i <= shown; i++) {
-      const x = i / shown * width, y = zero - flow.u[i % flow.n] / tallest * (zero - 2);
-      if (i) path.quadraticCurveTo(x0, y0, (x0 + x) / 2, (y0 + y) / 2);
-      else path.moveTo(x, y);
-      x0 = x; y0 = y;
-    }
-    path.lineTo(x0, y0);
-    ctx.lineWidth = 1.6;
-    for (const [colour, top] of [['--positive', 0], ['--negative', zero]]) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, top, width, zero);
-      ctx.clip();
-      ctx.strokeStyle = css(colour);
+    const n = flow.n, count = flow.u.length, tall = .063 * height;  // height of velocity 1 on the first line
+    const back = 2.7 * tall * far, front = height - 2.7 * tall;
+    const shown = n * .5 * Math.min(1, Math.max(.5, width / 1080));  // part of the first line in view
+    const [ground, up, rest, down] = ['--bg', '--positive', '--muted', '--negative'].map(css);
+    flow.u.forEach((u, line) => {
+      const size = 1 / (1 / far + (1 - 1 / far) * line / (count - 1)), near = (size - far) / (1 - far);
+      const zero = back + (front - back) * near, one = tall * size;
+      const span = shown / size, start = (n - span) / 2, path = new Path2D();
+      let x0, y0;
+      for (let i = Math.floor(start); i < start + span + 2; i++) {
+        const x = (i - start) / span * width, y = zero - u[(i + n) % n] * one;
+        if (y0 === undefined) path.moveTo(x, y);
+        else path.quadraticCurveTo(x0, y0, (x0 + x) / 2, (y0 + y) / 2);
+        x0 = x; y0 = y;
+      }
+      const water = new Path2D(path);
+      water.lineTo(x0, zero + 4 * one);
+      water.lineTo(0, zero + 4 * one);
+      ctx.fillStyle = ground;
+      ctx.fill(water);
+      const colour = ctx.createLinearGradient(0, zero - one, 0, zero + one);
+      colour.addColorStop(0, up);
+      colour.addColorStop(.5, rest);
+      colour.addColorStop(1, down);
+      ctx.globalAlpha = .3 + .7 * near;
+      ctx.lineWidth = .7 + .9 * near;
+      ctx.strokeStyle = colour;
       ctx.stroke(path);
-      ctx.restore();
-    }
+      ctx.globalAlpha = 1;
+    });
   }
 
   function advance(now) {
@@ -213,7 +250,7 @@ function figureLine(link) {
 /* ---------- start ---------- */
 
 const signal = document.querySelector('.signal');
-if (signal) burgersLine(signal);
+if (signal) burgersWaves(signal);
 
 for (const link of document.querySelectorAll('.pub-fig')) {
   const image = link.querySelector('img');
